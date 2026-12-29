@@ -400,11 +400,21 @@ func (b *copilotBackend) Execute(ctx context.Context, prompt string, opts ExecOp
 		return nil, fmt.Errorf("copilot: empty prompt")
 	}
 
+	mcpConfigPath, mcpNotice, err := b.prepareCopilotMcp(opts.McpConfig)
+	if err != nil {
+		return nil, fmt.Errorf("copilot: %w", err)
+	}
+	prompt += mcpNotice
+
 	timeout := opts.Timeout
 	runCtx, cancel := runContext(ctx, timeout)
 
 	// The task prompt is delivered on stdin, never argv (see buildCopilotArgs).
 	args := buildCopilotArgs(opts, b.cfg.Logger)
+	if mcpConfigPath != "" {
+		// After custom_args, so the managed definition of a name wins.
+		args = append(args, "--additional-mcp-config", "@"+mcpConfigPath)
+	}
 
 	// Modern CLIs keep token counts out of the JSON stream and only write them
 	// to --usage-output-file on exit, so give each run its own file to read.
@@ -418,10 +428,12 @@ func (b *copilotBackend) Execute(ctx context.Context, prompt string, opts ExecOp
 			args = append(args, "--usage-output-file", usageFile)
 		}
 	}
-	removeUsageFile := func() {
+	// The MCP file holds credentials, so it goes as soon as the process does.
+	removeRunFiles := func() {
 		if usageFile != "" {
 			_ = os.RemoveAll(filepath.Dir(usageFile))
 		}
+		cleanupMcpConfigTemp(mcpConfigPath)
 	}
 	cmd, _, _ := b.cfg.commandAt(execName).execVia(runCtx, chooseCopilotInvocation, lookedUp, args, b.cfg.Logger)
 	hideAgentWindow(cmd)
@@ -435,13 +447,13 @@ func (b *copilotBackend) Execute(ctx context.Context, prompt string, opts ExecOp
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		cancel()
-		removeUsageFile()
+		removeRunFiles()
 		return nil, fmt.Errorf("copilot stdout pipe: %w", err)
 	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		cancel()
-		removeUsageFile()
+		removeRunFiles()
 		return nil, fmt.Errorf("copilot stdin pipe: %w", err)
 	}
 	var closeStdinOnce sync.Once
@@ -452,7 +464,7 @@ func (b *copilotBackend) Execute(ctx context.Context, prompt string, opts ExecOp
 	if err := startOwnedProcessTree(cmd, b.cfg.Logger); err != nil {
 		closeStdin()
 		cancel()
-		removeUsageFile()
+		removeRunFiles()
 		return nil, fmt.Errorf("start copilot: %w", err)
 	}
 
@@ -476,7 +488,7 @@ func (b *copilotBackend) Execute(ctx context.Context, prompt string, opts ExecOp
 		defer cancel()
 		defer close(msgCh)
 		defer close(resCh)
-		defer removeUsageFile()
+		defer removeRunFiles()
 
 		startTime := time.Now()
 		seedModel := opts.Model
@@ -526,8 +538,8 @@ func (b *copilotBackend) Execute(ctx context.Context, prompt string, opts ExecOp
 			} else if !os.IsNotExist(err) {
 				b.cfg.Logger.Warn("copilot usage file unreadable", "error", err)
 			}
-			removeUsageFile()
 		}
+		removeRunFiles()
 		duration := time.Since(startTime)
 
 		// Wait closes the process pipes, so a prompt write still blocked when

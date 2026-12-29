@@ -26,7 +26,7 @@ Install steps are in [Install AI coding tools](/install-agent-runtime).
 | CodeBuddy | `codebuddy` | ✓ | ✓ | ✓ | `.codebuddy/skills/` |
 | CodeArts | `codearts` | ✓ | ✓ | ✓ | `.codeartsdoer/skills/` |
 | Codex | `codex` | ✓ | ✓ | ✓ | `$CODEX_HOME/skills/` |
-| GitHub Copilot CLI | `copilot` | ✓ | — | ✓ | `.github/skills/` |
+| GitHub Copilot CLI | `copilot` | ✓ | ✓ | ✓ | `.github/skills/` |
 | Cursor Agent | `cursor-agent` | ✓ | ✓ | ✓ | `.cursor/skills/` |
 | DeepSeek Harness | `dsh` | ✓ | ✓ | ✓ | `.dsh/skills/` |
 | DevEco Code | `deveco` | ✓ | — | ✓ | `.deveco/skills/` |
@@ -148,11 +148,13 @@ Retry and session-resumption rules are in [Runs](/tasks#manual-retry).
 
 ## MCP configuration
 
-Amp, Factory Droid, GitHub Copilot CLI, DevEco Code, Muse Code, and ZeroClaw do not read the MCP configuration on an agent yet, so the field is not shown when creating agents for them.
+Amp, Factory Droid, DevEco Code, Muse Code, and ZeroClaw do not read the MCP configuration on an agent yet, so the field is not shown when creating agents for them.
 
 Managed MCP delivery for Pi requires Pi 0.99.0 or later. Older Pi versions continue to run agents that have no MCP configuration.
 
 Managed MCP delivery for Antigravity requires `agy` 1.5.31 or later; older versions continue to run agents that have no MCP configuration. Antigravity connects to local (stdio) and Streamable HTTP servers only. A server that uses the legacy SSE transport is left out of the run, and the agent is told it is unavailable.
+
+GitHub Copilot CLI loads the servers in its own configuration alongside the managed ones. If both define a server with the same name, the managed one is used. This also applies to servers passed with `--additional-mcp-config` in custom arguments.
 
 <Callout type="warning">
 MCP server commands, arguments, and environment variables are saved server-side with the agent configuration. Do not write local credentials you have no need to share into the configuration.

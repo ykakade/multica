@@ -973,6 +973,50 @@ func TestMergeRuntimeAndAgentMcpConfigKimiIsPassthrough(t *testing.T) {
 	}
 }
 
+// Copilot loads its own mcp-config.json next to the managed set, so its servers
+// are listed but never copied into the task configuration.
+func TestRuntimeMcpServersCopilotIsInventoryOnly(t *testing.T) {
+	for _, tc := range []struct {
+		name, copilotHome, configDir string
+	}{
+		{name: "default directory", configDir: ".copilot"},
+		{name: "COPILOT_HOME", copilotHome: "relocated", configDir: "relocated"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			redirectTestHome(t, home)
+			t.Setenv("COPILOT_HOME", "")
+			if tc.copilotHome != "" {
+				t.Setenv("COPILOT_HOME", filepath.Join(home, tc.copilotHome))
+			}
+			configDir := filepath.Join(home, tc.configDir)
+			if err := os.MkdirAll(configDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(configDir, "mcp-config.json"), []byte(`{"mcpServers":{"paper":{"type":"http","url":"https://paper.example/mcp"}}}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			servers, supported, err := listRuntimeLocalMcpServers("copilot", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !supported || len(servers) != 1 || servers[0].Name != "paper" {
+				t.Fatalf("supported=%v servers=%#v", supported, servers)
+			}
+
+			agentConfig := json.RawMessage(`{"mcpServers":{"agent-only":{"command":"agent-cmd"}}}`)
+			merged, err := mergeRuntimeAndAgentMcpConfig("copilot", "", agentConfig, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(merged) != string(agentConfig) {
+				t.Fatalf("copilot merge must be a passthrough, got %s", merged)
+			}
+		})
+	}
+}
+
 func TestOpenCodeGlobalMCPReadsJSONC(t *testing.T) {
 	tests := []struct {
 		name           string

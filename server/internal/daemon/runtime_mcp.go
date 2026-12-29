@@ -349,6 +349,9 @@ func loadRuntimeMcpServerConfigs(provider, cliVersion string, customEnv map[stri
 		//
 		// antigravity is intentionally absent for the same reason: agy always
 		// loads ~/.gemini/config/mcp_config.json next to the managed set.
+		//
+		// copilot is intentionally absent too: --additional-mcp-config adds the
+		// managed set to the servers Copilot loads from its own files.
 		return map[string]any{}, false, nil
 	}
 
@@ -520,6 +523,13 @@ func listRuntimeLocalMcpServers(provider, cliVersion string) ([]runtimeLocalMcpS
 		path, key, source, format = codeArtsUserConfigPath(home), "mcp", "User config", "jsonc"
 	case "codebuddy":
 		path, key, source, format = codebuddyUserMcpConfigPath(home), "mcpServers", "User config", "jsonc"
+	case "copilot":
+		// Inventory only; see loadRuntimeMcpServerConfigs.
+		copilotHome := strings.TrimSpace(os.Getenv("COPILOT_HOME"))
+		if copilotHome == "" {
+			copilotHome = filepath.Join(home, ".copilot")
+		}
+		path, key, source, format = filepath.Join(copilotHome, "mcp-config.json"), "mcpServers", "User config", "json"
 	case "kimi":
 		// Inventory only — kimi is deliberately absent from
 		// loadRuntimeMcpServerConfigs. `kimi acp` merges this file with the

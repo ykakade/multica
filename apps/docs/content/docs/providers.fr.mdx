@@ -26,7 +26,7 @@ Les étapes d'installation se trouvent dans [Installer les outils de codage IA](
 | CodeBuddy | `codebuddy` | ✓ | ✓ | ✓ | `.codebuddy/skills/` |
 | CodeArts | `codearts` | ✓ | ✓ | ✓ | `.codeartsdoer/skills/` |
 | Codex | `codex` | ✓ | ✓ | ✓ | `$CODEX_HOME/skills/` |
-| GitHub Copilot CLI | `copilot` | ✓ | — | ✓ | `.github/skills/` |
+| GitHub Copilot CLI | `copilot` | ✓ | ✓ | ✓ | `.github/skills/` |
 | Cursor Agent | `cursor-agent` | ✓ | ✓ | ✓ | `.cursor/skills/` |
 | DeepSeek Harness | `dsh` | ✓ | ✓ | ✓ | `.dsh/skills/` |
 | DevEco Code | `deveco` | ✓ | — | ✓ | `.deveco/skills/` |
@@ -146,11 +146,13 @@ Les règles de relance et de reprise de session se trouvent dans [Exécutions](/
 
 ## Configuration MCP
 
-Amp, Factory Droid, GitHub Copilot CLI, DevEco Code, Muse Code et ZeroClaw ne lisent pas encore la configuration MCP d'un agent ; le champ n'est donc pas affiché lors de la création d'agents pour ces outils.
+Amp, Factory Droid, DevEco Code, Muse Code et ZeroClaw ne lisent pas encore la configuration MCP d'un agent ; le champ n'est donc pas affiché lors de la création d'agents pour ces outils.
 
 La transmission d'une configuration MCP gérée à Pi nécessite Pi 0.99.0 ou une version ultérieure. Les versions antérieures de Pi continuent d'exécuter les agents sans configuration MCP.
 
 La transmission d'une configuration MCP gérée à Antigravity nécessite `agy` 1.5.31 ou une version ultérieure ; les versions antérieures continuent d'exécuter les agents sans configuration MCP. Antigravity se connecte uniquement aux serveurs MCP locaux (stdio) et Streamable HTTP. Un serveur qui utilise l'ancien transport SSE est exclu de l'exécution, et l'agent est informé qu'il n'est pas disponible.
+
+GitHub Copilot CLI charge les serveurs de sa propre configuration en plus des serveurs gérés. Si un serveur du même nom est défini des deux côtés, c'est le serveur géré qui est utilisé. Cela vaut aussi pour les serveurs transmis avec `--additional-mcp-config` dans les arguments personnalisés.
 
 <Callout type="warning">
 Les commandes, arguments et variables d'environnement des serveurs MCP sont enregistrés côté serveur avec la configuration de l'agent. N'écrivez pas dans la configuration des identifiants locaux que vous n'avez pas besoin de partager.
