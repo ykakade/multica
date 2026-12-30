@@ -114,6 +114,9 @@ deleted_comments AS (
 deleted_inbox_items AS (
     DELETE FROM inbox_item WHERE issue_id IN (SELECT id FROM doomed_issues)
 ),
+deleted_review_timeout_nudges AS (
+    DELETE FROM review_timeout_nudge WHERE issue_id IN (SELECT id FROM doomed_issues)
+),
 deleted_issue_dependencies AS (
     DELETE FROM issue_dependency
     WHERE issue_id IN (SELECT id FROM doomed_issues)

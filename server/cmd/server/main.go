@@ -1061,6 +1061,13 @@ func main() {
 	})); err != nil {
 		slog.Error("scheduler: register held run expiry", "error", err)
 	}
+	// Review timeout nudges: notifies the designated human reviewer once an
+	// issue has stayed in_review past the workspace's configured timeout.
+	if err := schedulerMgr.Register(scheduler.ReviewTimeoutSweepJob(
+		(&service.ReviewTimeoutService{Queries: queries, TxStarter: pool, Bus: bus}).Sweep,
+	)); err != nil {
+		slog.Error("scheduler: register review timeout sweep", "error", err)
+	}
 	// MUL-12648: deletes verification code rows that are no longer used. Its
 	// deletes read rows of every address, so they run here and not in a request.
 	if err := schedulerMgr.Register(scheduler.VerificationCodeCleanupJob(queries)); err != nil {

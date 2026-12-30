@@ -328,3 +328,13 @@ func TestMutedSquadHandoff(t *testing.T) {
 		})
 	}
 }
+
+func TestReviewRequestedIsActiveAssignmentType(t *testing.T) {
+	group, ok := Group("review_requested")
+	if !ok || group != GroupAssignments {
+		t.Fatalf("review_requested group = %q, ok=%t; want %q", group, ok, GroupAssignments)
+	}
+	if Muted(map[string]string{GroupAssignments: "muted"}, "review_requested") != true {
+		t.Fatal("review_requested must follow the assignments mute")
+	}
+}

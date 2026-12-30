@@ -33,9 +33,12 @@ const (
 // `mentioned` is deliberately apart from `comments`: muting comment volume
 // must not silence someone asking for you by name.
 var typeGroups = map[string]string{
-	"issue_assigned":     GroupAssignments,
-	"unassigned":         GroupAssignments,
-	"assignee_changed":   GroupAssignments,
+	"issue_assigned":   GroupAssignments,
+	"unassigned":       GroupAssignments,
+	"assignee_changed": GroupAssignments,
+	// A review timeout nudge asks the designated reviewer to act, so it
+	// follows the assignments preference and is delivered by default.
+	"review_requested":   GroupAssignments,
 	"status_changed":     GroupStatusChanges,
 	"new_comment":        GroupComments,
 	"mentioned":          GroupMentions,
@@ -88,7 +91,6 @@ var typeGroups = map[string]string{
 // but Deliver refuses them. Retiring a type moves it here rather than
 // deleting it.
 var legacyTypes = []string{
-	"review_requested",
 	"task_completed",
 	"agent_blocked",
 	"agent_completed",

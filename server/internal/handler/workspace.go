@@ -544,6 +544,35 @@ func workspaceQuietHours(settings []byte) service.CheckinQuietHours {
 	return hours
 }
 
+// validateWorkspaceReviewerProperty checks that the configured reviewer
+// property is an active actor property of this workspace.
+func (h *Handler) validateWorkspaceReviewerProperty(ctx context.Context, workspaceID pgtype.UUID, reviewerProperty *uuid.UUID) (status int, message string) {
+	if reviewerProperty == nil {
+		return 0, ""
+	}
+	var propertyID pgtype.UUID
+	copy(propertyID.Bytes[:], reviewerProperty[:])
+	propertyID.Valid = true
+	property, err := h.Queries.GetIssueProperty(ctx, db.GetIssuePropertyParams{
+		ID:          propertyID,
+		WorkspaceID: workspaceID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return http.StatusBadRequest, fmt.Sprintf("invalid %s: property not found in this workspace", service.WorkspaceSettingReviewerPropertyID)
+	}
+	if err != nil {
+		slog.Warn("validate reviewer property failed", "error", err, "workspace_id", uuidToString(workspaceID))
+		return http.StatusInternalServerError, "failed to validate workspace settings"
+	}
+	if property.ArchivedAt.Valid {
+		return http.StatusBadRequest, fmt.Sprintf("invalid %s: property is archived", service.WorkspaceSettingReviewerPropertyID)
+	}
+	if property.Type != "actor" {
+		return http.StatusBadRequest, fmt.Sprintf("invalid %s: property must be an actor property", service.WorkspaceSettingReviewerPropertyID)
+	}
+	return 0, ""
+}
+
 func (h *Handler) UpdateWorkspace(w http.ResponseWriter, r *http.Request) {
 	id := workspaceIDFromURL(r, "id")
 	idUUID, ok := parseUUIDOrBadRequest(w, id, "workspace id")
@@ -587,8 +616,13 @@ func (h *Handler) UpdateWorkspace(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, err.Error())
 				return
 			}
-			if err := service.ValidateWorkspaceAutomationSettings(incoming); err != nil {
+			reviewerProperty, err := service.ValidateWorkspaceAutomationSettingsForUpdate(incoming)
+			if err != nil {
 				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			if status, message := h.validateWorkspaceReviewerProperty(r.Context(), idUUID, reviewerProperty); status != 0 {
+				writeError(w, status, message)
 				return
 			}
 			// Only an old client's flip of the retired PR switch needs the

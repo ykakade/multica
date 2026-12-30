@@ -4,7 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
+	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 const (
@@ -12,6 +16,15 @@ const (
 	WorkspaceSettingAutomationSilentOnSelfHandled    = "automation_silent_on_self_handled"
 	WorkspaceSettingAutomationCheckinDedupeInbox     = "automation_checkin_dedupe_inbox"
 	WorkspaceSettingAutomationExternalChannelSilence = "automation_external_channel_silence"
+	// WorkspaceSettingReviewTimeoutHours opts a workspace into nudging the
+	// reviewer after an issue has stayed in_review for this many hours. Zero or
+	// absent disables the sweep.
+	WorkspaceSettingReviewTimeoutHours = "automation_review_timeout_hours"
+	// WorkspaceSettingReviewerPropertyID names the workspace actor property
+	// whose value on an issue is its reviewer.
+	WorkspaceSettingReviewerPropertyID = "automation_reviewer_property_id"
+	// MaxReviewTimeoutHours bounds a configured timeout to one year.
+	MaxReviewTimeoutHours = 24 * 365
 )
 
 // WorkspaceAutomationSettings holds workspace-level defaults for Multica 1.0
@@ -22,6 +35,12 @@ type WorkspaceAutomationSettings struct {
 	SilentOnSelfHandled    bool               `json:"automation_silent_on_self_handled"`
 	CheckinDedupeInbox     bool               `json:"automation_checkin_dedupe_inbox"`
 	ExternalChannelSilence bool               `json:"automation_external_channel_silence"`
+	ReviewTimeoutHours     *float64           `json:"automation_review_timeout_hours,omitempty"`
+	ReviewerPropertyID     string             `json:"automation_reviewer_property_id,omitempty"`
+}
+
+func validReviewTimeoutHours(hours float64) bool {
+	return hours > 0 && hours <= MaxReviewTimeoutHours && !math.IsNaN(hours) && !math.IsInf(hours, 0)
 }
 
 // ParseWorkspaceAutomationSettings extracts automation defaults from raw
@@ -64,20 +83,42 @@ func ParseWorkspaceAutomationSettings(raw []byte) WorkspaceAutomationSettings {
 			out.ExternalChannelSilence = b
 		}
 	}
+	if v, ok := m[WorkspaceSettingReviewTimeoutHours]; ok {
+		var h float64
+		if json.Unmarshal(v, &h) == nil && validReviewTimeoutHours(h) {
+			out.ReviewTimeoutHours = &h
+		}
+	}
+	if v, ok := m[WorkspaceSettingReviewerPropertyID]; ok {
+		var id string
+		if json.Unmarshal(v, &id) == nil {
+			if parsed, err := uuid.Parse(strings.TrimSpace(id)); err == nil {
+				out.ReviewerPropertyID = parsed.String()
+			}
+		}
+	}
 	return out
 }
 
 // ValidateWorkspaceAutomationSettings validates automation keys in an incoming
 // workspace settings patch map.
 func ValidateWorkspaceAutomationSettings(incoming map[string]any) error {
+	_, err := ValidateWorkspaceAutomationSettingsForUpdate(incoming)
+	return err
+}
+
+// ValidateWorkspaceAutomationSettingsForUpdate validates automation keys,
+// canonicalizes the reviewer property id in incoming, and returns its parsed
+// UUID so callers that load the property do not parse it again.
+func ValidateWorkspaceAutomationSettingsForUpdate(incoming map[string]any) (*uuid.UUID, error) {
 	if raw, ok := incoming[WorkspaceSettingAutomationQuietHours]; ok && raw != nil {
 		b, err := json.Marshal(raw)
 		if err != nil {
-			return fmt.Errorf("invalid %s", WorkspaceSettingAutomationQuietHours)
+			return nil, fmt.Errorf("invalid %s", WorkspaceSettingAutomationQuietHours)
 		}
 		var h CheckinQuietHours
 		if err := json.Unmarshal(b, &h); err != nil || !h.Valid() {
-			return fmt.Errorf("invalid %s: start, end (HH:MM, non-equal), and valid IANA timezone are required", WorkspaceSettingAutomationQuietHours)
+			return nil, fmt.Errorf("invalid %s: start, end (HH:MM, non-equal), and valid IANA timezone are required", WorkspaceSettingAutomationQuietHours)
 		}
 	}
 	for _, key := range []string{
@@ -87,11 +128,42 @@ func ValidateWorkspaceAutomationSettings(incoming map[string]any) error {
 	} {
 		if raw, ok := incoming[key]; ok && raw != nil {
 			if _, isBool := raw.(bool); !isBool {
-				return fmt.Errorf("invalid %s: must be a boolean", key)
+				return nil, fmt.Errorf("invalid %s: must be a boolean", key)
 			}
 		}
 	}
-	return nil
+	timeoutEnabled := false
+	if raw, ok := incoming[WorkspaceSettingReviewTimeoutHours]; ok && raw != nil {
+		b, err := json.Marshal(raw)
+		if err != nil {
+			return nil, fmt.Errorf("invalid %s: must be a positive number of hours (0 disables)", WorkspaceSettingReviewTimeoutHours)
+		}
+		var hours float64
+		if err := json.Unmarshal(b, &hours); err != nil || math.IsNaN(hours) || math.IsInf(hours, 0) || hours < 0 || hours > MaxReviewTimeoutHours {
+			return nil, fmt.Errorf("invalid %s: must be a number between 0 and %d hours (0 disables)", WorkspaceSettingReviewTimeoutHours, MaxReviewTimeoutHours)
+		}
+		timeoutEnabled = hours > 0
+	}
+	var reviewerProperty *uuid.UUID
+	if raw, ok := incoming[WorkspaceSettingReviewerPropertyID]; ok && raw != nil {
+		id, isString := raw.(string)
+		if !isString {
+			return nil, fmt.Errorf("invalid %s: must be an actor property id", WorkspaceSettingReviewerPropertyID)
+		}
+		trimmed := strings.TrimSpace(id)
+		if trimmed != "" {
+			parsed, err := uuid.Parse(trimmed)
+			if err != nil {
+				return nil, fmt.Errorf("invalid %s: must be a property UUID", WorkspaceSettingReviewerPropertyID)
+			}
+			reviewerProperty = &parsed
+			incoming[WorkspaceSettingReviewerPropertyID] = parsed.String()
+		}
+	}
+	if timeoutEnabled && reviewerProperty == nil {
+		return nil, fmt.Errorf("invalid %s: %s must name an actor property when %s is greater than 0", WorkspaceSettingReviewTimeoutHours, WorkspaceSettingReviewerPropertyID, WorkspaceSettingReviewTimeoutHours)
+	}
+	return reviewerProperty, nil
 }
 
 // ResolveEffectiveQuietHours resolves a per-item quiet hours override against

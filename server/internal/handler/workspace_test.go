@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"sort"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -1727,5 +1729,101 @@ func TestListWorkspacesTaskCredentialSeesOnlyBoundWorkspace(t *testing.T) {
 	testutil.Call(t, asAgent.ServeHTTP, req).Want(http.StatusOK).JSON(&agent)
 	if len(agent) != 1 || agent[0].ID != bound.workspaceID {
 		t.Fatalf("task credential list = %v, want only bound workspace %s", ids(agent), bound.workspaceID)
+	}
+}
+
+func TestUpdateWorkspace_ReviewTimeoutSettingsValidation(t *testing.T) {
+	ctx := context.Background()
+	const slug = "handler-tests-review-timeout-validation"
+	_, _ = testPool.Exec(ctx, testutil.DeleteWorkspaceBySlug, slug)
+
+	wsID := dbfx.Insert(t, "workspace", testutil.Cols{
+		"name":        "Review Timeout Validation",
+		"slug":        slug,
+		"description": "",
+	})
+	dbfx.Exec(t, `INSERT INTO member (workspace_id, user_id, role) VALUES ($1, $2, 'owner')`, wsID, testUserID)
+	otherWS := dbfx.Insert(t, "workspace", testutil.Cols{
+		"name":        "Review Timeout Other",
+		"slug":        "handler-tests-review-timeout-other-" + strings.ToLower(uuid.NewString()[:8]),
+		"description": "",
+	})
+
+	insertProperty := func(workspaceID, name, propType string, archived bool) string {
+		cols := testutil.Cols{
+			"workspace_id": workspaceID,
+			"name":         name,
+			"type":         propType,
+			"description":  "",
+			"config":       testutil.Raw("'{}'::jsonb"),
+			"position":     1,
+		}
+		if archived {
+			cols["archived_at"] = testutil.Raw("now()")
+		}
+		return dbfx.Insert(t, "issue_property", cols)
+	}
+	actorProp := insertProperty(wsID, "Reviewer", "actor", false)
+	archivedActorProp := insertProperty(wsID, "Archived Reviewer", "actor", true)
+	textProp := insertProperty(wsID, "Review Notes", "text", false)
+	foreignActorProp := insertProperty(otherWS, "Foreign Reviewer", "actor", false)
+
+	patch := func(settings map[string]any) int {
+		req := newRequest("PATCH", "/api/workspaces/"+wsID, map[string]any{"settings": settings})
+		req = withURLParam(req, "id", wsID)
+		w := httptest.NewRecorder()
+		testHandler.UpdateWorkspace(w, req)
+		return w.Code
+	}
+
+	for name, settings := range map[string]map[string]any{
+		"negative timeout": {
+			"automation_review_timeout_hours": -1,
+			"automation_reviewer_property_id": actorProp,
+		},
+		"missing property": {
+			"automation_review_timeout_hours": 2,
+		},
+		"bad property uuid": {
+			"automation_review_timeout_hours": 2,
+			"automation_reviewer_property_id": "not-a-uuid",
+		},
+		"unknown property": {
+			"automation_review_timeout_hours": 2,
+			"automation_reviewer_property_id": uuid.NewString(),
+		},
+		"foreign property": {
+			"automation_review_timeout_hours": 2,
+			"automation_reviewer_property_id": foreignActorProp,
+		},
+		"non-actor property": {
+			"automation_review_timeout_hours": 2,
+			"automation_reviewer_property_id": textProp,
+		},
+		"archived property": {
+			"automation_review_timeout_hours": 2,
+			"automation_reviewer_property_id": archivedActorProp,
+		},
+	} {
+		if code := patch(settings); code != http.StatusBadRequest {
+			t.Fatalf("%s: status = %d, want %d", name, code, http.StatusBadRequest)
+		}
+	}
+	if code := patch(map[string]any{
+		"automation_review_timeout_hours": 0,
+	}); code != http.StatusOK {
+		t.Fatalf("zero timeout: status = %d, want %d", code, http.StatusOK)
+	}
+	if code := patch(map[string]any{
+		"automation_review_timeout_hours": 2,
+		"automation_reviewer_property_id": strings.ToUpper(actorProp),
+	}); code != http.StatusOK {
+		t.Fatalf("valid timeout settings: status = %d, want %d", code, http.StatusOK)
+	}
+	var stored []byte
+	dbfx.QueryRow(t, `SELECT settings FROM workspace WHERE id = $1`, wsID).Scan(&stored)
+	if !strings.Contains(string(stored), `"automation_reviewer_property_id": "`+actorProp+`"`) &&
+		!strings.Contains(string(stored), `"automation_reviewer_property_id":"`+actorProp+`"`) {
+		t.Fatalf("stored settings did not canonically normalize reviewer property: %s", stored)
 	}
 }

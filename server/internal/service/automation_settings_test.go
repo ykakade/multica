@@ -119,3 +119,58 @@ func TestBuildProjectCheckinPromptIncludesInboxDedupe(t *testing.T) {
 		t.Fatalf("expected Inbox dedupe guardrail instruction in prompt, got:\n%s", prompt)
 	}
 }
+
+func TestWorkspaceReviewTimeoutSettings(t *testing.T) {
+	propID := "11111111-1111-1111-1111-111111111111"
+	raw := []byte(`{
+		"automation_review_timeout_hours": 24,
+		"automation_reviewer_property_id": "11111111-1111-1111-1111-111111111111"
+	}`)
+	s := ParseWorkspaceAutomationSettings(raw)
+	if s.ReviewTimeoutHours == nil || *s.ReviewTimeoutHours != 24 || s.ReviewerPropertyID != propID {
+		t.Fatalf("unexpected review timeout settings: %+v", s)
+	}
+
+	// Unset or zero disables the timeout while keeping the raw config compatible.
+	for _, raw := range []string{`{}`, `{"automation_review_timeout_hours":0}`} {
+		s := ParseWorkspaceAutomationSettings([]byte(raw))
+		if s.ReviewTimeoutHours != nil {
+			t.Fatalf("disabled settings parsed as enabled: %+v", s)
+		}
+	}
+	if err := ValidateWorkspaceAutomationSettings(map[string]any{
+		WorkspaceSettingReviewTimeoutHours: 0,
+	}); err != nil {
+		t.Fatalf("zero timeout with no property should disable: %v", err)
+	}
+
+	if err := ValidateWorkspaceAutomationSettings(map[string]any{
+		WorkspaceSettingReviewTimeoutHours: 12,
+		WorkspaceSettingReviewerPropertyID: propID,
+	}); err != nil {
+		t.Fatalf("expected valid review timeout settings: %v", err)
+	}
+
+	// A positive timeout without a reviewer property cannot opt in.
+	if err := ValidateWorkspaceAutomationSettings(map[string]any{
+		WorkspaceSettingReviewTimeoutHours: 12,
+	}); err == nil {
+		t.Fatal("expected timeout without reviewer property to fail")
+	}
+	for _, value := range []any{-1, "12", true, MaxReviewTimeoutHours + 1} {
+		if err := ValidateWorkspaceAutomationSettings(map[string]any{
+			WorkspaceSettingReviewTimeoutHours: value,
+			WorkspaceSettingReviewerPropertyID: propID,
+		}); err == nil {
+			t.Fatalf("expected invalid timeout %v to fail", value)
+		}
+	}
+	for _, value := range []any{"not-a-uuid", 12} {
+		if err := ValidateWorkspaceAutomationSettings(map[string]any{
+			WorkspaceSettingReviewTimeoutHours: 12,
+			WorkspaceSettingReviewerPropertyID: value,
+		}); err == nil {
+			t.Fatalf("expected invalid reviewer property %v to fail", value)
+		}
+	}
+}

@@ -2237,6 +2237,14 @@ type RemoteAppOauthClient struct {
 	CreatedAt               pgtype.Timestamptz `json:"created_at"`
 }
 
+type ReviewTimeoutNudge struct {
+	WorkspaceID     pgtype.UUID        `json:"workspace_id"`
+	IssueID         pgtype.UUID        `json:"issue_id"`
+	ReviewerID      pgtype.UUID        `json:"reviewer_id"`
+	StatusChangedAt pgtype.Timestamptz `json:"status_changed_at"`
+	NotifiedAt      pgtype.Timestamptz `json:"notified_at"`
+}
+
 type RuntimeProfile struct {
 	ID             pgtype.UUID        `json:"id"`
 	WorkspaceID    pgtype.UUID        `json:"workspace_id"`

@@ -46,6 +46,7 @@ func TestIssueDeleteLookupIndexesMigrationAndPlans(t *testing.T) {
 		// The rest of DeleteIssue's graph, reduced to the columns it reads.
 		`CREATE TABLE issue_wakeup (id UUID PRIMARY KEY, issue_id UUID NOT NULL)`,
 		`CREATE TABLE issue_wakeup_receipt (wakeup_id UUID NOT NULL)`,
+		`CREATE TABLE review_timeout_nudge (workspace_id UUID NOT NULL, issue_id UUID NOT NULL)`,
 		`CREATE TABLE issue_blocker (workspace_id UUID NOT NULL, issue_id UUID NOT NULL, blocker_issue_id UUID NOT NULL)`,
 	}
 	for _, table := range []string{

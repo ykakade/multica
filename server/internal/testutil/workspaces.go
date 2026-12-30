@@ -106,6 +106,7 @@ deleted_notification_preference AS (DELETE FROM notification_preference WHERE wo
 deleted_pinned_item AS (DELETE FROM pinned_item WHERE workspace_id IN (SELECT id FROM doomed)),
 deleted_project AS (DELETE FROM project WHERE workspace_id IN (SELECT id FROM doomed)),
 deleted_project_resource AS (DELETE FROM project_resource WHERE workspace_id IN (SELECT id FROM doomed)),
+deleted_review_timeout_nudges AS (DELETE FROM review_timeout_nudge WHERE workspace_id IN (SELECT id FROM doomed)),
 deleted_skill AS (DELETE FROM skill WHERE workspace_id IN (SELECT id FROM doomed)),
 deleted_skill_file AS (
     DELETE FROM skill_file
