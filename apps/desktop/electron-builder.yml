@@ -146,6 +146,13 @@ win:
   target:
     - nsis
   artifactName: multica-desktop-${version}-windows-${arch}.${ext}
+nsis:
+  # Assisted installer with a directory picker. Keep per-user as the default
+  # install mode, matching the previous one-click installer.
+  oneClick: false
+  perMachine: false
+  selectPerMachineByDefault: false
+  allowToChangeInstallationDirectory: true
 publish:
   provider: github
   owner: multica-ai

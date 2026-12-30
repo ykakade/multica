@@ -447,6 +447,29 @@ describe("electron-builder.yml packaging config", () => {
     expect(packager.config.files[0].filter).toContain("!dist/**");
   });
 
+  it("uses an assisted Windows installer with a directory picker and per-user default", () => {
+    expect(packager.config.win.target).toEqual(["nsis"]);
+    expect(packager.config.nsis).toMatchObject({
+      oneClick: false,
+      perMachine: false,
+      selectPerMachineByDefault: false,
+      allowToChangeInstallationDirectory: true,
+    });
+  });
+
+  it("closes update installs without an assisted finish page", () => {
+    const script = readFileSync(
+      resolve(projectDir, "build/installer.nsh"),
+      "utf8",
+    );
+    expect(script).toContain('StrCpy $isForceCurrentInstall "1"');
+    // Only an explicit restart should launch the app. Both update paths must
+    // exit before the assisted installer's finish page.
+    expect(script.replace(/\s+/g, " ")).toContain(
+      "${if} ${isUpdated} ${if} ${isForceRun} HideWindow Call StartApp ${endIf} !insertmacro quitSuccess ${endIf}",
+    );
+  });
+
   it("keeps the app and Applications link aligned with both DMG backgrounds", () => {
     const { background, contents } = packager.config.dmg;
     expect(contents).toEqual([
